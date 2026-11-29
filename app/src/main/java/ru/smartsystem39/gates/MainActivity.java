@@ -74,6 +74,7 @@ public class MainActivity extends Activity {
     private final Map<String, Status> lastStatus = new HashMap<>();
     private final AtomicBoolean inFlight = new AtomicBoolean(false);
     private boolean polling = false;
+    private long pollStartedAt = 0L;
     private int devicesRevision = 0;
     private boolean allExpanded = false;
     private int tab = 0;
@@ -2013,8 +2014,9 @@ public class MainActivity extends Activity {
     }
 
     private void pollOnce() {
-        if (io == null || io.isShutdown() || commandInFlight.get()) return;
+        if (io == null || io.isShutdown()) return;
         if (!inFlight.compareAndSet(false, true)) return;
+        pollStartedAt = android.os.SystemClock.elapsedRealtime();
         final List<Device> snapshot = new ArrayList<>(devices);
         final int revision = devicesRevision;
         final String haUrl = cfg.getHaUrl().trim();
@@ -2140,6 +2142,10 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             if (!polling) return;
+            // Watchdog: сеть/мост может подвиснуть — не оставляем экран навсегда на «Проверке».
+            if (inFlight.get() && android.os.SystemClock.elapsedRealtime() - pollStartedAt > 20000) {
+                inFlight.set(false);
+            }
             pollOnce();
             ui.postDelayed(this, 5000);
         }
